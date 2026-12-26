@@ -60,8 +60,14 @@ RESULTS_DIR = BASE_DIR / 'training_results'
 # K values to test during GridSearchCV
 K_VALUES = [3, 5, 7, 9, 11, 15, 21, 25]
 
-# Feature names (22 skills) - matches SKILLS from careers.py
-FEATURES = SKILLS
+# Feature names (22 original skills + 5 derived features)
+SKILLS_BASE = ['Python', 'Mathematics', 'Logic', 'Communication', 'Creativity', 'Data analysis', 'Web development', 'Networking', 'SQL', 'Cloud', 'Scientific reasoning', 'Biology', 'Mechanical design', 'Spatial thinking', 'Writing', 'Teaching', 'Organization', 'Empathy', 'Finance', 'Research', 'Visual arts', 'Practical problem solving']
+
+# Derived feature names (added for better KNN performance)
+DERIVED_FEATURES = ['skill_gap_programming', 'analytical_ratio', 'creativity_communication', 'has_programming', 'tech_skill_sum']
+
+# Combined feature list
+FEATURES = SKILLS_BASE + DERIVED_FEATURES  # 27 features total
 LABELS = sorted(PROFILES)
 
 # Confidence threshold for "uncertain" predictions
@@ -133,14 +139,31 @@ class CareerModel:
         if len(df) == 0:
             raise ValueError("Dataset is empty after cleaning.")
 
-        X = df[FEATURES].apply(pd.to_numeric, errors='coerce')
+        # Select only the 22 base skill columns (ignore any extra columns)
+        skills_df = df[SKILLS_BASE].apply(pd.to_numeric, errors='coerce')
+
+        # Fill NaN in base skills with median
+        skills_df = skills_df.fillna(skills_df.median())
+
+        # Compute derived features
+        derived = pd.DataFrame({
+            'skill_gap_programming': 9 - skills_df['Python'],
+            'analytical_ratio': skills_df['Mathematics'] / (skills_df['Logic'] + 0.001),
+            'creativity_communication': skills_df['Creativity'] * skills_df['Communication'] / 10,
+            'has_programming': (skills_df['Python'] >= 7).astype(int),
+            'tech_skill_sum': skills_df['Python'] + skills_df['Mathematics'] + skills_df['Logic'],
+        })
+
+        # Combine base skills + derived features
+        X = pd.concat([skills_df, derived], axis=1)
+        X = X[FEATURES]  # Ensure column order matches FEATURES list
+
         y = df['Career'].astype(str)
 
-        # Check for NaN introduced by conversion
+        # Check for any remaining NaN
         if X.isnull().any().any():
-            # Fill NaN with column median as a conservative fallback
             X = X.fillna(X.median())
-            print("Warning: Filled non-numeric skill values with column medians.")
+            print("Warning: Filled NaN in derived features with column medians.")
 
         return X, y
 
